@@ -27,7 +27,8 @@ const ic = (n, s, w) => I(IC[n], s, w);
 
 /* ===== Daten ===== */
 const KEY = 'vitaplan', TIME = /^([01]\d|2[0-3]):[0-5]\d$/, DATE = /^\d{4}-\d\d-\d\d$/;
-const fresh = () => ({ v: 1, items: {}, days: {}, set: { remind: true } });
+const LOOKS = [['hell', 'Hell'], ['dunkel', 'Dunkel'], ['auto', 'Wie Handy']];
+const fresh = () => ({ v: 1, items: {}, days: {}, set: { remind: true, look: 'hell' } });
 /** Prüft fremde/alte Daten Feld für Feld, damit eine kaputte Sicherung die App nie lahmlegt. */
 function clean(o) {
   const s = fresh(), str = (v, n) => typeof v === 'string' ? v.slice(0, n) : '', obj = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
@@ -44,10 +45,14 @@ function clean(o) {
       (t[k] ||= {})[id] = k === 'ov' || k === 'done' ? { ...(TIME.test(obj(v).time) ? { time: v.time } : {}), ...(typeof obj(v).dose === 'string' ? { dose: str(v.dose, 80) } : {}), ...(k === 'done' ? { at: +obj(v).at || 0 } : {}) } : 1;
     if (Object.keys(t).length) s.days[d] = t;
   }
-  s.set.remind = obj(o.set).remind !== false; return s;
+  s.set.remind = obj(o.set).remind !== false; if (LOOKS.some(l => l[0] === obj(o.set).look)) s.set.look = o.set.look; return s;
 }
 let S = fresh();
 try { const raw = localStorage.getItem(KEY); if (raw) { const c = clean(JSON.parse(raw)); if (c) S = c; else localStorage.setItem(KEY + '-defekt', raw); } } catch (e) { try { localStorage.setItem(KEY + '-defekt', localStorage.getItem(KEY)); } catch (_) {} }
+/** Hell oder dunkel. Der kleine Script in index.html macht dasselbe vor dem ersten Bild, damit nichts weiß aufblitzt. */
+const sysDark = matchMedia('(prefers-color-scheme:dark)');
+function look() { const k = S.set.look, on = k === 'dunkel' || k === 'auto' && sysDark.matches; document.documentElement.classList.toggle('dark', on); document.querySelector('meta[name=theme-color]').content = on ? '#121814' : '#ffffff'; }
+look(); sysDark.addEventListener?.('change', look);
 let asked = false;
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Speichern fehlgeschlagen. Der Speicher des Handys ist voll.'); return false; }
@@ -57,7 +62,7 @@ function save() {
 const info = id => { const o = S.items[id]?.own; return DB[id] || { id, n: o?.n || 'Supplement', c: 'Eigene', p: '#F0F2F1', d: 'Eigener Eintrag', l: '', i: '' }; };
 const src = (id, small) => { const o = S.items[id]?.own?.img; if (o && o.startsWith('data:')) return o; return 'img/' + (o || id) + (small ? '-s' : '') + '.webp'; };
 const isPh = id => !!S.items[id]?.own?.img?.startsWith('data:');
-const pic = (id, bg) => `<span class="pic ${isPh(id) ? 'ph' : ''}" style="background:${bg || info(id).p}"><img src="${src(id)}" alt="" loading="lazy" decoding="async"></span>`;
+const pic = (id, bg) => `<span class="pic ${isPh(id) ? 'ph' : ''}" style="--p:${bg || info(id).p};background:${bg || info(id).p}"><img src="${src(id)}" alt="" loading="lazy" decoding="async"></span>`;
 const day = d => S.days[d] ||= {};
 const tidy = d => { const x = S.days[d]; if (!x) return; for (const k in x) if (!Object.keys(x[k]).length) delete x[k]; if (!Object.keys(x).length) delete S.days[d]; };
 const inSeg = (segs, d) => segs.some(g => d >= g.from && (!g.to || d <= g.to) && g.days.includes(wday(d)));
@@ -120,7 +125,7 @@ const progText = (k, n) => `${k} von ${n} ${n === 1 ? 'Vitamin' : 'Vitaminen'} e
 /* ===== Reiter ===== */
 const TABS = [['cal', 'Kalender', 'cal'], ['mine', 'Meine Vitamine', 'pill'], ['stat', 'Statistiken', 'stat'], ['set', 'Einstellungen', 'gear']];
 const V = {};
-function renderTab() { V[tab]($('#tab')); $('#nav').innerHTML = TABS.map(([id, n, i]) => `<button data-a="tab:${id}" class="${id === tab ? 'on' : ''}" ${id === tab ? 'aria-current="page"' : ''}><i>${ic(i)}</i>${n}</button>`).join(''); }
+function renderTab() { look(); V[tab]($('#tab')); $('#nav').innerHTML = TABS.map(([id, n, i]) => `<button data-a="tab:${id}" class="${id === tab ? 'on' : ''}" ${id === tab ? 'aria-current="page"' : ''}><i>${ic(i)}</i>${n}</button>`).join(''); }
 A.tab = id => { const m = $('#tab'); if (id === tab && id === 'cal') ym = today().slice(0, 7); tab = id; m.classList.remove('fade'); renderTab(); m.scrollTop = 0; void m.offsetWidth; m.classList.add('fade'); };
 
 /* --- Kalender --- */
@@ -296,7 +301,7 @@ A.item = arg => {
   open_('page foot', el => {
     let mym = (date || t).slice(0, 7), left = false;
     el.innerHTML = `<div class="scroll"><div class="top"><button class="ib p" data-a="back" aria-label="Zurück">${ic('l')}</button><div class="t"></div><span class="ib p"></span></div>
-    <div class="hero" style="background:${x.p}"><img class="${isPh(id) ? 'ph' : ''}" src="${src(id)}" alt="${esc(x.n)}"></div>
+    <div class="hero" style="--p:${x.p};background:${x.p}"><img class="${isPh(id) ? 'ph' : ''}" src="${src(id)}" alt="${esc(x.n)}"></div>
     <span class="tag">${esc(x.c)}</span><h1 style="font-size:27px">${esc(x.n)}</h1>${x.l ? `<p style="margin-top:8px">${esc(x.l)}</p>` : ''}
     ${x.i || x.q ? `<dl class="facts">${x.i ? `<dt>Inhaltsstoffe und andere Namen</dt><dd>${esc(x.i)}</dd>` : ''}${x.q ? `<dt>Steckt zum Beispiel in</dt><dd>${esc(x.q)}</dd>` : ''}</dl>` : ''}
     ${x.h ? `<div class="hint">${ic('info', 20)}<span>${esc(x.h)}</span></div>` : ''}
@@ -332,7 +337,7 @@ A.item = arg => {
 /* --- Meine Vitamine --- */
 V.mine = m => {
   const l = mine();
-  m.innerHTML = `<div class="head"><h1>Meine Vitamine</h1>${l.length ? `<button class="ib gr" data-a="db" aria-label="Vitamin hinzufügen">${ic('plus', 24, 2.2)}</button>` : ''}</div>` + (l.length ? `<div class="grid2">${l.map(id => { const i = S.items[id]; return `<button class="tile" style="background:${info(id).p}" data-a="item:${esc(id)}"><img class="${isPh(id) ? 'ph' : ''}" src="${src(id)}" alt=""><b>${esc(info(id).n)}</b><span class="xs">${esc(planText(id))}</span><span class="xs">${i.time} Uhr${i.dose ? ' · ' + esc(i.dose) : ''}</span></button>`; }).join('')}</div>`
+  m.innerHTML = `<div class="head"><h1>Meine Vitamine</h1>${l.length ? `<button class="ib gr" data-a="db" aria-label="Vitamin hinzufügen">${ic('plus', 24, 2.2)}</button>` : ''}</div>` + (l.length ? `<div class="grid2">${l.map(id => { const i = S.items[id]; return `<button class="tile" style="--p:${info(id).p};background:${info(id).p}" data-a="item:${esc(id)}"><img class="${isPh(id) ? 'ph' : ''}" src="${src(id)}" alt=""><b>${esc(info(id).n)}</b><span class="xs">${esc(planText(id))}</span><span class="xs">${i.time} Uhr${i.dose ? ' · ' + esc(i.dose) : ''}</span></button>`; }).join('')}</div>`
     : `<div class="empty"><img src="img/vitamin-c.webp" alt=""><h2>Noch keine Vitamine</h2><p>Such dir aus der Datenbank aus, was du nimmst, und leg die Wochentage fest.</p><button class="btn" data-a="db">${ic('plus', 20, 2.2)}Vitamin hinzufügen</button></div>`);
 };
 
@@ -365,12 +370,14 @@ V.set = m => {
   m.innerHTML = `<div class="head"><h1>Einstellungen</h1></div>
   <div class="card"><h2 style="margin-bottom:8px">Erinnerungen</h2><button class="sw" role="switch" aria-checked="${S.set.remind}" data-a="remind"><span class="tx">Erinnerungen in der App<span class="xs mut" style="display:block">${p === 'granted' ? 'Kommen, solange die App geöffnet ist' : p === 'denied' ? 'Mitteilungen sind in den Handy-Einstellungen blockiert' : p === 'none' ? 'Als Hinweis in der App, solange sie geöffnet ist' : 'Beim Einschalten fragt dein Handy nach Erlaubnis'}</span></span><i></i></button>
   ${row('ics', 'bell', 'In den Handy-Kalender übernehmen', 'Erinnert dich auch, wenn die App zu ist')}</div>
+  <div class="card"><h2 style="margin-bottom:10px">Design</h2><div class="seg s3">${LOOKS.map(([k, n]) => `<button class="${S.set.look === k ? 'on' : ''}" data-a="look:${k}" aria-pressed="${S.set.look === k}">${n}</button>`).join('')}</div></div>
   <div class="card"><h2 style="margin-bottom:4px">Deine Daten</h2><p class="xs mut" style="margin-bottom:6px">Alles bleibt nur auf diesem Gerät gespeichert.</p>${row('backup', 'down', 'Sicherung speichern', 'Zum Beispiel vor einem Handywechsel')}${row('restore', 'up', 'Sicherung laden', 'Ersetzt die Daten in der App')}${row('wipe', 'trash', 'Alle Daten löschen', 'Vitamine, Plan und Verlauf')}</div>
   ${standalone ? '' : `<div class="card">${row('install', 'phone', 'Als App installieren', 'Mit Symbol auf dem Startbildschirm')}</div>`}
   <div class="hint">${ic('info', 20)}<span>Vitaplan ist eine Merkhilfe und ersetzt keine ärztliche Beratung. Die App empfiehlt keine Dosierungen, sie zeigt nur, was du selbst eingetragen hast.</span></div>
   <p class="xs mut" style="text-align:center;margin-top:16px">Vitaplan 1.0 · ${Object.keys(DB).length} Vitamine und Supplements</p>`;
 };
 function askNotify() { if (canNote && Notification.permission === 'default') Notification.requestPermission().then(() => tab === 'set' && renderTab()).catch(() => {}); }
+A.look = k => { S.set.look = k; save(); const y = $('#tab').scrollTop; renderTab(); $('#tab').classList.remove('fade'); $('#tab').scrollTop = y; };
 A.remind = () => { S.set.remind = !S.set.remind; save(); if (S.set.remind) askNotify(); renderTab(); };
 async function give(name, type, text) {
   const f = new File([text], name, { type });
@@ -399,7 +406,7 @@ function makeIcs() {
 A.ics = () => sheet(`<h2>In den Handy-Kalender übernehmen</h2><p>Deine Erinnerungen landen als wiederkehrende Termine mit Alarm in deiner Kalender-App. So klingelt es auch, wenn Vitaplan geschlossen ist. Wenn du deinen Plan änderst, lösche die alten Termine und übernimm sie neu.</p><button class="btn" data-x>Kalenderdatei erstellen</button>`, el => $('[data-x]', el).onclick = () => { const s = makeIcs(); if (!s) return back(() => toast('Schalte zuerst bei einem Vitamin die Erinnerung ein.')); give('vitaplan-erinnerungen.ics', 'text/calendar', s); back(); });
 A.backup = () => give('vitaplan-sicherung-' + today() + '.json', 'application/json', JSON.stringify(S));
 A.restore = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json'; i.onchange = async () => { let c = null; try { c = clean(JSON.parse(await i.files[0].text())); } catch (_) {} if (!c) return toast('Das ist keine Vitaplan-Sicherung.'); confirm_('Sicherung laden?', `Sie enthält ${Object.values(c.items).filter(x => x.mine).length} Vitamine. Die jetzigen Daten in der App werden ersetzt.`, 'Ersetzen', () => { S = c; save(); refresh(); toast('Sicherung geladen'); }); }; i.click(); };
-A.wipe = () => confirm_('Alle Daten löschen?', 'Vitamine, Plan und Verlauf werden gelöscht. Das lässt sich nicht rückgängig machen.', 'Alles löschen', () => { S = fresh(); save(); refresh(); toast('Alle Daten gelöscht'); });
+A.wipe = () => confirm_('Alle Daten löschen?', 'Vitamine, Plan und Verlauf werden gelöscht. Das lässt sich nicht rückgängig machen.', 'Alles löschen', () => { const k = S.set.look; S = fresh(); S.set.look = k; save(); refresh(); toast('Alle Daten gelöscht'); });
 let inst; addEventListener('beforeinstallprompt', e => { e.preventDefault(); inst = e; });
 A.install = () => { if (inst) { inst.prompt(); inst = null; return; } const ios = /iPhone|iPad/.test(navigator.userAgent); sheet(`<h2>Als App installieren</h2><p>${ios ? 'Öffne diese Seite in Safari, tippe auf Teilen und dann auf „Zum Home-Bildschirm“.' : 'Öffne diese Seite in Chrome, tippe oben rechts auf die drei Punkte und dann auf „App installieren“ oder „Zum Startbildschirm hinzufügen“.'} Danach startet Vitaplan wie eine normale App und funktioniert auch ohne Internet.</p><button class="btn" data-a="back">Verstanden</button>`); };
 
