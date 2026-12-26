@@ -148,6 +148,40 @@ V.cal = m => {
 A.mon = n => { dir = +n > 0 ? 'nx' : 'pv'; ym = shiftYm(ym, +n); renderTab(); };
 A.months = () => { let y = +ym.slice(0, 4); sheet('', el => { const b = el.firstChild, r = () => { b.innerHTML = `<div class="top"><button class="ib" data-y="-1" aria-label="Voriges Jahr">${ic('l')}</button><div class="t"><b>${y}</b></div><button class="ib" data-y="1" aria-label="Nächstes Jahr">${ic('r')}</button></div><div class="months">${MON.map((n, i) => `<button class="pill ${ym === y + '-' + pad(i + 1) ? 'on' : ''}" data-m="${i + 1}">${n}</button>`).join('')}</div>`; }; r(); b.onclick = e => { const q = e.target.closest('button'); if (!q) return; if (q.dataset.y) { y += +q.dataset.y; r(); } else back(() => { ym = y + '-' + pad(q.dataset.m); renderTab(); }); }; }); };
 
+/* --- Belohnung, wenn alles abgehakt ist (was: so viele waren vorher abgehakt) --- */
+const COL = ['#8cc3a0', '#f3c98b', '#f2a9a0', '#a9c8ea', '#cdb8e6', '#f5dc8e'];
+function party(el, d, was) {
+  const s = $('.scroll', el), win = $('.prog.win', s), n = count(d).n;
+  if (!win || d > today() || matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+  s.scrollTop = 0; s.classList.add('party');
+  const F = 550, rg = $('.ring', win), an = (e, k, delay, duration, easing = 'ease-out') => e.animate(k, { delay, duration, easing, fill: 'backwards' });
+  const old = document.createElement('div'); old.className = 'old'; old.innerHTML = `<b>${progText(was, n)}</b><span class="sm mut">${n - was === 1 ? 'Eins fehlt noch' : n - was + ' fehlen noch'}</span>`; win.append(old);
+  const num = document.createElement('span'); num.className = 'num was'; num.textContent = was + '/' + n; rg.append(num);
+  [old, num].forEach(e => e.animate([{ opacity: 1 }, { opacity: 0 }], { delay: F - 110, duration: 160, fill: 'both' }).onfinish = () => e.remove());
+  const v = $('.v', rg), c = v.getAttribute('stroke-dasharray'); an(v, [{ strokeDashoffset: c * (1 - was / n) }, { strokeDashoffset: 0 }], 60, 480, 'cubic-bezier(.2,.7,.3,1)');
+  an($('.disc', rg), [{ transform: 'scale(0)' }, { transform: 'scale(1.09)', offset: .6 }, { transform: 'scale(1)' }], F, 420);
+  an($('.num path', rg), [{ strokeDasharray: 40, strokeDashoffset: 40 }, { strokeDasharray: 40, strokeDashoffset: 0 }], F + 160, 320);
+  an($('.new', win), [{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'none' }], F + 100, 400);
+  s.querySelectorAll('.row .pic').forEach((e, i) => an(e, [{ transform: 'none' }, { transform: 'translateY(-13px) rotate(5deg)', offset: .4 }, { transform: 'translateY(-3px) rotate(-4deg)', offset: .75 }, { transform: 'none' }], F + 250 + Math.min(i, 9) * 90, 500, 'ease-in-out'));
+  const fx = document.createElement('canvas'), W = s.clientWidth, H = s.clientHeight, D = Math.min(devicePixelRatio || 1, 3), g = fx.getContext('2d'); fx.className = 'fx'; fx.width = W * D; fx.height = H * D; fx.style.height = H + 'px'; s.append(fx);
+  const a = s.getBoundingClientRect(), b = rg.getBoundingClientRect(), X = b.left - a.left + b.width / 2, Y = b.top - a.top + b.height / 2, R = Math.random, cl = x => Math.min(1, Math.max(0, x)), t0 = performance.now() + F;
+  const bits = Array.from({ length: 46 }, (_, i) => { const w = -Math.PI / 2 + (R() - .5) * 3, q = 190 + R() * 330; return { x: Math.cos(w) * q * 1.15 + 190, y: Math.sin(w) * q, r: R() * 6.3, s: (R() - .5) * 9, k: i % 3, c: COL[i % 6], z: .75 + R() * .55, d: R() * .1, w: R() * 6 }; });
+  requestAnimationFrame(function draw(now) {
+    if (!fx.isConnected) return; const t = (now - t0) / 1000; if (t > 2.4) { fx.remove(); s.classList.remove('party'); return; }
+    requestAnimationFrame(draw); if (t < 0) return;
+    g.setTransform(D, 0, 0, D, 0, 0); g.clearRect(0, 0, W, H);
+    const w = cl(t / .7); if (w < 1) { g.globalAlpha = (1 - w) * .55; g.lineWidth = 5 * (1 - w) + .5; g.strokeStyle = '#5aa377'; g.beginPath(); g.arc(X, Y, 36 + 46 * (1 - (1 - w) ** 3), 0, 7); g.stroke(); }
+    for (const o of bits) {
+      const u = t - o.d, al = 1 - cl((u - 1.5) / .8); if (u < 0 || !al) continue; const m = (1 - Math.exp(-2.6 * u)) / 2.6, z = o.z * cl(u * 9);
+      g.save(); g.globalAlpha = al; g.translate(X + o.x * m + Math.sin(u * 3 + o.w) * 6 * u, Y + o.y * m * 1.1 + 105 * u * u); g.rotate(o.r + o.s * m * 2); g.scale(z, z); g.strokeStyle = g.fillStyle = o.c; g.lineCap = 'round'; g.beginPath();
+      if (o.k === 0) { g.lineWidth = 8; g.moveTo(-5, 0); g.lineTo(5, 0); g.stroke(); g.strokeStyle = '#fff9'; g.beginPath(); g.moveTo(3, 0); g.lineTo(5, 0); g.stroke(); }
+      else if (o.k === 1) { g.arc(0, 0, 4.5, 0, 7); g.fill(); }
+      else { g.moveTo(-8, 0); g.quadraticCurveTo(0, -8, 8, 0); g.quadraticCurveTo(0, 8, -8, 0); g.fill(); }
+      g.restore();
+    }
+  });
+}
+
 /* --- Einzelner Tag --- */
 A.day = d => open_('page foot', el => {
   const p = { date: d };
@@ -157,13 +191,13 @@ A.day = d => open_('page foot', el => {
     const row = id => { const a = at(id, d), on = isDone(id, d); return `<div class="row ${on ? 'done' : ''}"><button class="go" data-a="item:${esc(id)}">${pic(id)}<span class="tx"><b>${esc(info(id).n)}</b><span class="sm mut">${a.time} Uhr${a.dose ? ' · ' + esc(a.dose) : ''}</span></span></button><button class="dots" data-a="rowmenu:${d}|${esc(id)}" aria-label="Optionen für ${esc(info(id).n)}">${ic('dots', 20)}</button><button class="chk ${on ? 'on' : ''} ${p.pop === id ? 'pop' : ''}" data-id="${esc(id)}" role="checkbox" aria-checked="${on}" aria-label="${esc(info(id).n)} eingenommen"><i class="${on ? 'ck' : ''}"></i></button></div>`; };
     const s = $('.scroll', el);
     s.innerHTML = `<div class="top"><button class="ib p" data-a="back" aria-label="Zurück zum Kalender">${ic('x')}</button><div class="t"><b>${rel(d) || fmt(d, { weekday: 'long' })}</b><span class="sm mut">${rel(d) ? long(d) : fmt(d, { day: 'numeric', month: 'long', year: 'numeric' })}</span></div><button class="ib p" data-s="-1" aria-label="Voriger Tag" style="margin-right:-8px">${ic('l')}</button><button class="ib p" data-s="1" aria-label="Nächster Tag">${ic('r')}</button></div>` + (l.length ?
-      `<div class="prog">${ring(k.length, l.length, 72, 8)}<div><b>${progText(k.length, l.length)}</b><span class="sm mut">${o.length ? (o.length === 1 ? 'Eins fehlt noch' : o.length + ' fehlen noch') : 'Alles erledigt, stark!'}</span></div></div>
+      `<div class="prog ${o.length ? '' : 'win'}">${ring(k.length, l.length, 72, 8).replace('<span class="num">', o.length ? '$&' : '<i class="disc"></i>$&')}<div class="new"><b>${o.length ? progText(k.length, l.length) : 'Alles geschafft!'}</b><span class="sm mut">${o.length ? (o.length === 1 ? 'Eins fehlt noch' : o.length + ' fehlen noch') : d === today() && streak() > 1 ? streak() + ' Tage in Folge' : progText(k.length, l.length)}</span></div></div>
       ${o.length ? `<div class="sec"><span>Noch offen</span>${o.length > 1 ? '<button data-all>Alle abhaken</button>' : ''}</div>${o.map(row).join('')}` : ''}${k.length ? `<div class="sec"><span>Eingenommen</span></div>${k.map(row).join('')}` : ''}`
       : `<div class="empty"><img src="img/eigen-1.webp" alt=""><h2>Nichts geplant</h2><p>Trag ein, was du an diesem Tag nehmen möchtest.</p></div>`);
     p.pop = null;
-    s.querySelectorAll('.chk').forEach(b => b.onclick = () => { p.pop = b.dataset.id; toggle(b.dataset.id, d); navigator.vibrate?.(12); refresh(); });
+    s.querySelectorAll('.chk').forEach(b => b.onclick = () => { p.pop = b.dataset.id; toggle(b.dataset.id, d); navigator.vibrate?.(12); refresh(); if (o.length === 1 && o[0] === b.dataset.id) party(el, d, k.length); });
     s.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { p.date = plus(p.date, +b.dataset.s); ym = p.date.slice(0, 7); refresh(); s.scrollTop = 0; });
-    const all = $('[data-all]', s); if (all) all.onclick = () => { o.forEach(id => toggle(id, d)); refresh(); };
+    const all = $('[data-all]', s); if (all) all.onclick = () => { o.forEach(id => toggle(id, d)); refresh(); party(el, d, k.length); };
   };
   return p;
 });

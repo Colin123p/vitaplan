@@ -63,6 +63,8 @@ main.fade>*{animation:up .34s var(--ease) both}
 .empty{text-align:center;padding:34px 18px}.empty img{width:168px;height:168px;margin:0 auto 8px}.empty p{margin:6px auto 18px;max-width:30ch;color:var(--mut)}
 /* Seiten */
 .page,.sheet{isolation:isolate}
+.prog.win{position:relative}.win .disc{position:absolute;inset:0;border-radius:50%;background:#5aa377}.win .ring .num{color:#fff}.win .ring .num:not(.was) svg{width:50px;height:50px}.win .ring .was{color:var(--gd)}.win .old{position:absolute;left:108px;right:18px;top:50%;transform:translateY(-50%)}
+.fx{position:absolute;left:0;top:0;width:100%;pointer-events:none;z-index:1}.party .ring,.party .new,.party .old,.party .tx,.party .chk,.party .t,.party .sec{z-index:2}.party .new,.party .tx,.party .chk,.party .t,.party .sec{position:relative}
 .page{position:absolute;inset:0;background:#fff;animation:in .36s var(--ease)}.page.out{animation:out .24s ease-in forwards;pointer-events:none}
 @keyframes in{from{transform:translateX(100%)}}@keyframes out{to{transform:translateX(100%)}}
 .page>.scroll{padding:calc(10px + var(--st)) 16px calc(28px + var(--sb))}.page.foot>.scroll{padding-bottom:calc(104px + var(--sb))}
