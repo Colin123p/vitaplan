@@ -1,6 +1,6 @@
 /* Offline-Speicher. Bei jeder Änderung an der App VERSION erhöhen. */
 importScripts('data.js');
-const VERSION = 'vitaplan-11';
+const VERSION = 'vitaplan-13';
 const FILES = ['./', 'index.html', 'style.css', 'data.js', 'app.js', 'manifest.webmanifest', 'img/icon-192.png', 'img/icon-512.png', 'img/icon-apple.png']
   .concat(Object.keys(DB).concat(OWN_IMGS).flatMap(id => ['img/' + id + '.webp', 'img/' + id + '-s.webp']));
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));

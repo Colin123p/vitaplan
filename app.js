@@ -37,7 +37,7 @@ function clean(o) {
     if (!DB[id] && !(/^own-\w+$/.test(id) && i && i.own)) continue;
     const own = !DB[id] && { n: str(i.own.n, 60) || 'Eigenes Supplement', img: OWN_IMGS.includes(i.own.img) || /^data:image\/(webp|jpeg|png);base64,[\w+/=]+$/.test(i.own.img) ? i.own.img : OWN_IMGS[0] };
     s.items[id] = { ...(own ? { own } : {}), mine: !!i.mine, dose: str(i.dose, 80), time: TIME.test(i.time) ? i.time : '08:00', note: str(i.note, 2000), remind: !!i.remind,
-      segs: (Array.isArray(i.segs) ? i.segs : []).filter(g => g && DATE.test(g.from) && Array.isArray(g.days)).map(g => ({ days: g.days.filter(d => Number.isInteger(d) && d >= 0 && d < 7), from: g.from, to: DATE.test(g.to) ? g.to : null })) };
+      segs: (Array.isArray(i.segs) ? i.segs : []).filter(g => g && DATE.test(g.from) && Array.isArray(g.days)).map(g => ({ days: g.days.filter(d => Number.isInteger(d) && d >= 0 && d < 7), from: g.from, to: DATE.test(g.to) ? g.to : null, ...(Number.isInteger(g.every) && g.every > 1 && g.every < 100 ? { every: g.every } : {}) })) };
   }
   for (const [d, x] of Object.entries(obj(o.days))) {
     if (!DATE.test(d)) continue; const t = {};
@@ -65,7 +65,11 @@ const isPh = id => !!S.items[id]?.own?.img?.startsWith('data:');
 const pic = (id, bg) => `<span class="pic ${isPh(id) ? 'ph' : ''}" style="--p:${bg || info(id).p};background:${bg || info(id).p}"><img src="${src(id)}" alt="" loading="lazy" decoding="async"></span>`;
 const day = d => S.days[d] ||= {};
 const tidy = d => { const x = S.days[d]; if (!x) return; for (const k in x) if (!Object.keys(x[k]).length) delete x[k]; if (!Object.keys(x).length) delete S.days[d]; };
-const inSeg = (segs, d) => segs.some(g => d >= g.from && (!g.to || d <= g.to) && g.days.includes(wday(d)));
+/** Trifft ein Planabschnitt diesen Tag? Mit every = n zählt jeder n-te Tag ab g.from, sonst die Wochentage. */
+const hit = (g, d) => d >= g.from && (!g.to || d <= g.to) && (g.every ? Math.round((dt(d) - dt(g.from)) / 864e5) % g.every === 0 : g.days.includes(wday(d)));
+/** Nächster Tag im Rhythmus, frühestens t */
+const nextHit = (g, t) => { let d = g.from > t ? g.from : t; while (!hit({ ...g, to: null }, d)) d = plus(d, 1); return d; };
+const inSeg = (segs, d) => segs.some(g => hit(g, d));
 const isPlanned = (id, d) => { const x = S.days[d] || {}, it = S.items[id]; return !!it && !!(x.done?.[id] || x.add?.[id] || (inSeg(it.segs, d) && !x.skip?.[id])); };
 const isDone = (id, d) => !!S.days[d]?.done?.[id];
 const at = (id, d) => { const x = S.days[d] || {}, it = S.items[id], o = { ...x.ov?.[id], ...x.done?.[id] }; return { time: o.time ?? it.time, dose: o.dose ?? it.dose }; };
@@ -88,7 +92,7 @@ function toggle(id, d) {
 const daysText = a => a.length === 7 ? 'Täglich' : a.join() === '0,1,2,3,4' ? 'Montag bis Freitag' : a.join() === '5,6' ? 'Am Wochenende' : a.map(i => WD[i]).join(', ');
 function planText(id) {
   const t = today(), g = S.items[id].segs.filter(g => !g.to || g.to >= t).pop();
-  if (g && g.days.length) return daysText(g.days) + (g.from > t ? ' ab ' + short(g.from) : '') + (g.to ? ' bis ' + short(g.to) : '');
+  if (g && g.days.length) return (g.every ? `Jeden ${g.every}. Tag` : daysText(g.days)) + (g.from > t ? ' ab ' + short(g.from) : '') + (g.to ? ' bis ' + short(g.to) : '');
   const n = Object.keys(S.days).filter(d => d >= t && S.days[d].add?.[id]).sort();
   return n.length ? (n.length === 1 ? 'Am ' + short(n[0]) : 'An ' + n.length + ' einzelnen Tagen') : 'Nicht geplant';
 }
@@ -289,12 +293,17 @@ A.item = arg => {
   const [id, date] = arg.split('|'), t = today();
   if (draftOwn[id]) { item(id).own = draftOwn[id]; delete draftOwn[id]; }
   const it = S.items[id], isNew = !it?.mine, x = info(id), g = it?.segs.filter(g => !g.to || g.to >= t).pop();
-  const D = { dose: it?.dose || '', time: it?.time || '08:00', note: it?.note || '', remind: it?.remind || false, days: g && !isNew ? [...g.days] : isNew && !date ? [0, 1, 2, 3, 4, 5, 6] : [], from: g && g.from > t ? g.from : t, to: g?.to || '', want: isNew && date ? { [date]: true } : {} };
-  const key = () => JSON.stringify([D.days, D.from, D.to]), k0 = isNew ? '' : key(), all0 = JSON.stringify(D);
-  const changed = () => key() !== k0, planned = d => D.want[d] ?? (changed() && d >= D.from ? !isDone(id, d) && !S.days[d]?.add?.[id] ? D.days.includes(wday(d)) && (!D.to || d <= D.to) && !S.days[d]?.skip?.[id] : true : isPlanned(id, d));
+  const D = { dose: it?.dose || '', time: it?.time || '08:00', note: it?.note || '', remind: it?.remind || false, days: g && !isNew ? [...g.days] : isNew && !date ? [0, 1, 2, 3, 4, 5, 6] : [], every: !isNew && g?.every || 0, from: '', to: g?.to || '', want: isNew && date ? { [date]: true } : {} };
+  // „Ab“ ist beim Tagesrhythmus immer der nächste Einnahmetag, so bleibt der Rhythmus beim Speichern erhalten
+  let ownFrom = false; const setFrom = () => { if (!ownFrom) D.from = D.every && isNew && date > t ? date : D.every && g?.every === D.every ? nextHit(g, t) : g && g.from > plus(t, g.every || 0) ? g.from : t; }; setFrom();
+  const key = () => JSON.stringify([D.days, D.every, D.from, D.to]), k0 = isNew ? '' : key(), all0 = JSON.stringify(D);
+  const seg = () => ({ days: [...D.days], from: D.from, to: D.to || null, ...(D.every ? { every: D.every } : {}) });
+  // Wird ein Rhythmus verschoben, endet der alte schon heute, sonst lägen zwei Einnahmetage nebeneinander
+  const cutAt = () => !isNew && g?.every && D.every && D.from > t ? t : D.from;
+  const changed = () => key() !== k0, planned = d => D.want[d] ?? (changed() && d >= cutAt() ? !isDone(id, d) && !S.days[d]?.add?.[id] ? hit(seg(), d) && !S.days[d]?.skip?.[id] : true : isPlanned(id, d));
   const apply = () => {
     const i = item(id); Object.assign(i, { mine: true, dose: D.dose.trim(), time: D.time, note: D.note.trim(), remind: D.remind });
-    if (changed()) { cut(i, D.from); if (D.days.length) i.segs.push({ days: [...D.days], from: D.from, to: D.to || null }); }
+    if (changed()) { cut(i, cutAt()); if (D.days.length) i.segs.push(seg()); }
     for (const d in D.want) if (D.want[d] !== isPlanned(id, d)) D.want[d] ? addDay(id, d) : dropDay(id, d);
     return save();
   };
@@ -308,7 +317,8 @@ A.item = arg => {
     <h2 style="margin:24px 0 12px">Deine Einnahme</h2>
     <div class="two"><label class="f"><span>Uhrzeit</span><input type="time" data-f="time" value="${D.time}"></label><label class="f"><span>Deine Dosierung</span><input data-f="dose" maxlength="80" placeholder="z. B. 1 Kapsel" value="${esc(D.dose)}"></label></div>
     <p class="xs mut" style="margin:-4px 0 14px">Trag ein, was auf deiner Packung steht oder was dein Arzt gesagt hat. Die App empfiehlt keine Dosis.</p>
-    <span class="lab">An diesen Wochentagen</span><div class="wdays"></div><div class="pre">${[['Täglich', '0123456'], ['Mo, Mi, Fr', '024'], ['Di, Do, Sa', '135'], ['Mo bis Fr', '01234'], ['Wochenende', '56'], ['Keine', '']].map(([n, v]) => `<button class="pill" data-p="${v}">${n}</button>`).join('')}</div>
+    <span class="lab">An diesen Tagen</span><div class="wdays"></div><div class="pre">${[['Täglich', '0123456'], ['Jeden 2. Tag', 'e2'], ['Jeden 3. Tag', 'e3'], ['Mo, Mi, Fr', '024'], ['Di, Do, Sa', '135'], ['Mo bis Fr', '01234'], ['Wochenende', '56'], ['Keine', '']].map(([n, v]) => `<button class="pill" data-p="${v}">${n}</button>`).join('')}</div>
+    <p class="xs mut" data-next style="margin:-4px 0 14px" aria-live="polite"></p>
     <div class="two" data-range><label class="f"><span>Ab</span><input type="date" data-f="from" value="${D.from}"></label><label class="f"><span>Bis (optional)</span><input type="date" data-f="to" value="${D.to}"></label></div>
     <span class="lab">Einzelne Tage</span><p class="xs mut" style="margin:-3px 0 8px">Tippe auf Tage, um sie zusätzlich einzuplanen oder auszulassen.</p><div class="card" data-mini style="padding:10px"></div>
     <button class="sw" role="switch" data-rem><span class="tx"><b style="font-weight:600">Erinnerung</b><span class="xs mut" style="display:block">Zur Uhrzeit oben, an allen geplanten Tagen</span></span><i></i></button>
@@ -316,18 +326,22 @@ A.item = arg => {
     ${isNew ? '' : `<button class="btn red" data-del>${ic('trash', 20)}Aus meinen Vitaminen entfernen</button>`}</div><div class="bar"><button class="btn">${isNew ? 'Hinzufügen' : 'Speichern'}</button></div>`;
     const wd = $('.wdays', el), mini = $('[data-mini]', el), rem = $('[data-rem]', el);
     const draw = () => {
-      wd.innerHTML = WD.map((n, i) => `<button class="${D.days.includes(i) ? 'on' : ''}" data-d="${i}" aria-pressed="${D.days.includes(i)}">${n}</button>`).join('');
+      const has = i => !D.every && D.days.includes(i), now = D.every ? 'e' + D.every : D.days.join('');
+      wd.innerHTML = WD.map((n, i) => `<button class="${has(i) ? 'on' : ''}" data-d="${i}" aria-pressed="${has(i)}">${n}</button>`).join('');
+      el.querySelectorAll('[data-p]').forEach(b => { b.classList.toggle('on', b.dataset.p === now); b.setAttribute('aria-pressed', b.dataset.p === now); });
+      const nx = $('[data-next]', el), fr = $('[data-f=from]', el); nx.hidden = !D.every; if (fr.value !== D.from && document.activeElement !== fr) fr.value = D.from;
+      if (D.every) { const a = nextHit(seg(), t); nx.textContent = 'Als Nächstes: ' + [0, 1, 2].map(k => plus(a, k * D.every)).filter(d => !D.to || d <= D.to).map(d => rel(d) || fmt(d, { weekday: 'short', day: 'numeric', month: 'short' })).join(' · ').replace(/\.$/, '') + '. Anderer Starttag? Ändere einfach „Ab“.'; }
       $('[data-range]', el).style.display = D.days.length ? '' : 'none'; rem.setAttribute('aria-checked', D.remind);
       const [y, m] = mym.split('-').map(Number); let h = '<span></span>'.repeat(wday(mym + '-01'));
       for (let i = 1; i <= monthDays(mym); i++) { const d = mym + '-' + pad(i), on = planned(d), lock = isDone(id, d); h += `<button class="${on ? 'on' : ''} ${d === t ? 'now' : ''}" data-m="${d}" ${lock ? 'disabled' : ''} aria-pressed="${on}" aria-label="${long(d)}">${i}</button>`; }
       mini.innerHTML = `<div class="top" style="margin:0"><button class="ib p" data-n="-1" aria-label="Voriger Monat">${ic('l', 20)}</button><div class="t"><b style="font-size:15px">${MON[m - 1]} ${y}</b></div><button class="ib p" data-n="1" aria-label="Nächster Monat">${ic('r', 20)}</button></div><div class="wd" style="margin:0 0 4px">${WD.map(w => `<span>${w}</span>`).join('')}</div><div class="mini">${h}</div>`;
     };
     draw();
-    wd.onclick = e => { const b = e.target.closest('[data-d]'); if (!b) return; const i = +b.dataset.d; D.days = D.days.includes(i) ? D.days.filter(v => v !== i) : [...D.days, i].sort(); draw(); };
-    $('.pre', el).onclick = e => { const b = e.target.closest('[data-p]'); if (b) { D.days = [...b.dataset.p].map(Number); draw(); } };
+    wd.onclick = e => { const b = e.target.closest('[data-d]'); if (!b) return; const i = +b.dataset.d; if (D.every) { D.every = 0; D.days = []; setFrom(); } D.days = D.days.includes(i) ? D.days.filter(v => v !== i) : [...D.days, i].sort(); draw(); };
+    $('.pre', el).onclick = e => { const b = e.target.closest('[data-p]'); if (b) { const v = b.dataset.p; D.every = v[0] === 'e' ? +v.slice(1) : 0; D.days = D.every ? [0, 1, 2, 3, 4, 5, 6] : [...v].map(Number); setFrom(); draw(); } };
     mini.onclick = e => { const n = e.target.closest('[data-n]'), b = e.target.closest('[data-m]'); if (n) mym = shiftYm(mym, +n.dataset.n); else if (b) { const d = b.dataset.m, on = planned(d); D.want[d] = !on; } else return; draw(); };
     rem.onclick = () => { D.remind = !D.remind; draw(); if (D.remind) askNotify(); };
-    el.oninput = e => { const f = e.target.dataset.f; if (!f) return; let v = e.target.value; if (f === 'time' && !TIME.test(v)) return; if (f === 'from') v = DATE.test(v) ? v : t; if (f === 'to' && v && v < D.from) v = D.from; D[f] = v; if (f === 'from' || f === 'to') draw(); };
+    el.oninput = e => { const f = e.target.dataset.f; if (!f) return; let v = e.target.value; if (f === 'time' && !TIME.test(v)) return; if (f === 'from') { v = DATE.test(v) ? v : t; ownFrom = true; } if (f === 'to' && v && v < D.from) v = D.from; D[f] = v; if (f === 'from' || f === 'to') draw(); };
     $('.bar .btn', el).onclick = () => { if (!apply()) return; left = true; const n = isNew ? x.n + ' hinzugefügt' : 'Gespeichert'; if (isNew && date) return back(() => toast(n)); back(() => toast(n)); };
     const del = $('[data-del]', el); if (del) del.onclick = () => confirm_(x.n + ' entfernen?', 'Alle geplanten Tage ab heute werden gelöscht. Was du schon abgehakt hast, bleibt in der Statistik.', 'Entfernen', () => { left = true; endFrom(id, t); S.items[id].mine = false; S.items[id].remind = false; save(); back(() => toast(x.n + ' entfernt')); });
     return { leave() { if (!left && !isNew && JSON.stringify(D) !== all0) { apply(); toast('Änderungen gespeichert'); } else if (!left && isNew && S.items[id]?.own && !S.items[id].segs.length && !Object.values(S.days).some(d => d.add?.[id] || d.done?.[id])) delete S.items[id]; } };
@@ -338,7 +352,7 @@ A.item = arg => {
 V.mine = m => {
   const l = mine();
   m.innerHTML = `<div class="head"><h1>Meine Vitamine</h1>${l.length ? `<button class="ib gr" data-a="db" aria-label="Vitamin hinzufügen">${ic('plus', 24, 2.2)}</button>` : ''}</div>` + (l.length ? `<div class="grid2">${l.map(id => { const i = S.items[id]; return `<button class="tile" style="--p:${info(id).p};background:${info(id).p}" data-a="item:${esc(id)}"><img class="${isPh(id) ? 'ph' : ''}" src="${src(id)}" alt=""><b>${esc(info(id).n)}</b><span class="xs">${esc(planText(id))}</span><span class="xs">${i.time} Uhr${i.dose ? ' · ' + esc(i.dose) : ''}</span></button>`; }).join('')}</div>`
-    : `<div class="empty"><img src="img/vitamin-c.webp" alt=""><h2>Noch keine Vitamine</h2><p>Such dir aus der Datenbank aus, was du nimmst, und leg die Wochentage fest.</p><button class="btn" data-a="db">${ic('plus', 20, 2.2)}Vitamin hinzufügen</button></div>`);
+    : `<div class="empty"><img src="img/vitamin-c.webp" alt=""><h2>Noch keine Vitamine</h2><p>Such dir aus der Datenbank aus, was du nimmst, und leg die Tage fest.</p><button class="btn" data-a="db">${ic('plus', 20, 2.2)}Vitamin hinzufügen</button></div>`);
 };
 
 /* --- Statistiken --- */
@@ -389,15 +403,15 @@ function makeIcs() {
   const t = today(), G = {}, BY = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'], z = s => s.replace(/-/g, ''), te = s => s.replace(/[\\;,]/g, '\\$&').replace(/\r?\n/g, '\\n');
   const put = (k, id) => (G[k] ||= []).push(id);
   for (const id of mine()) { const i = S.items[id]; if (!i.remind) continue;
-    for (const g of i.segs) if (g.days.length && (!g.to || g.to >= t)) put(['w', i.time, g.days.join(''), g.from > t ? g.from : t, g.to || ''].join('|'), id);
+    for (const g of i.segs) if (g.days.length && (!g.to || g.to >= t)) put([g.every ? 'e' : 'w', i.time, g.every || g.days.join(''), g.every ? nextHit(g, t) : g.from > t ? g.from : t, g.to || ''].join('|'), id);
     for (const d in S.days) if (d >= t && S.days[d].add?.[id]) put(['d', at(id, d).time, d].join('|'), id); }
   const fold = l => { let o = '', n = 0; for (const c of l) { const b = new TextEncoder().encode(c).length; if (n + b > 73) { o += '\r\n '; n = 1; } o += c; n += b; } return o; };
   const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Vitaplan//DE', 'CALSCALE:GREGORIAN'], stamp = new Date().toISOString().replace(/[-:]|\.\d+/g, ''); let n = 0;
   for (const [k, ids] of Object.entries(G)) {
     const [ty, tm, a, from, to] = k.split('|'), T = 'T' + tm.replace(':', '') + '00'; let d = a, x = [];
-    if (ty === 'w') { d = from; while (!a.includes(wday(d))) d = plus(d, 1); if (to && d > to) continue;
-      x = [`RRULE:FREQ=WEEKLY;BYDAY=${[...a].map(i => BY[i]).join(',')}` + (to ? `;UNTIL=${z(to)}T235959` : '')];
-      Object.keys(S.days).filter(e => e >= from && a.includes(wday(e)) && ids.every(id => S.days[e].skip?.[id])).forEach(e => x.push(`EXDATE:${z(e)}${T}`)); }
+    if (ty !== 'd') { const g = { from, to, days: [...a].map(Number), every: ty === 'e' ? +a : 0 }; d = nextHit(g, from); if (to && d > to) continue;
+      x = [(g.every ? `RRULE:FREQ=DAILY;INTERVAL=${a}` : `RRULE:FREQ=WEEKLY;BYDAY=${g.days.map(i => BY[i]).join(',')}`) + (to ? `;UNTIL=${z(to)}T235959` : '')];
+      Object.keys(S.days).filter(e => hit(g, e) && ids.every(id => S.days[e].skip?.[id])).forEach(e => x.push(`EXDATE:${z(e)}${T}`)); }
     const names = ids.map(id => info(id).n), desc = ids.map(id => info(id).n + (S.items[id].dose ? ': ' + S.items[id].dose : '')).join('\n'); n++;
     L.push('BEGIN:VEVENT', `UID:${[...k + ids].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36)}@vitaplan`, 'DTSTAMP:' + stamp, `DTSTART:${z(d)}${T}`, 'DURATION:PT10M', ...x, 'SUMMARY:' + te(names.length > 3 ? names.length + ' Vitamine nehmen' : names.join(', ') + ' nehmen'), 'DESCRIPTION:' + te(desc), 'TRANSP:TRANSPARENT', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + te('Vitamine nehmen'), 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT');
   }
